@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_MODELS } from './claude-models.mjs';
+import { appName } from './platform.mjs';
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SLUG = /^[a-z0-9][a-z0-9-]*$/;
@@ -14,14 +16,21 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 export const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 export const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+// 首页、学习页用同一份 Claude Code 菜单，标题按普通文字嵌进去。
+export function withAnswerModelPicker(page, models = DEFAULT_MODELS) {
+  const options = models.map(({ id, label, efforts, current }) =>
+    `<option value="${escapeHtml(id)}" data-efforts="${escapeHtml(efforts.join(' '))}" title="${escapeHtml(current || label)}">${escapeHtml(label)}</option>`).join('');
+  return page.replace('<!--ANSWER_MODEL_PICKER-->', () => fs.readFileSync(path.join(HERE, 'model-picker.html'), 'utf8').replace('__ANSWER_MODEL_OPTIONS__', () => options));
+}
+
 // 学习页：模板 + 这个项目的 topic.json + 回答格式
-export function renderTopic(dir) {
+export function renderTopic(dir, models) {
   const topic = readJson(path.join(dir, 'topic.json'));
   if (!topic) return null;
   const spec = fs.readFileSync(path.join(HERE, 'answer-spec.md'), 'utf8');
   const template = fs.readFileSync(path.join(HERE, 'template.html'), 'utf8');
-  return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + template
-    .replace('__TITLE__', () => escapeHtml(topic.title || 'Vibe Learning'))
+  return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + withAnswerModelPicker(template, models)
+    .replace('__TITLE__', () => escapeHtml(topic.title || appName))
     .replace('__TOPIC_JSON__', () => embed(topic))
     .replace('__SPEC_JSON__', () => embed(spec)) + '\n</html>\n';
 }
@@ -29,7 +38,7 @@ export function renderTopic(dir) {
 // 页面代码最后改动的时间：模板或回答格式改了，开着的页面就刷新
 export function codeRev() {
   const m = (f) => { try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; } };
-  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'));
+  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'), m('model-picker.html'));
 }
 
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候

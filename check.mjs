@@ -13,6 +13,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { renderTopic, checkTopic, HERE } from './render.mjs';
+import { chromePath } from './platform.mjs';
 
 const dir = path.resolve(process.argv[2] ?? '.');
 const lint = checkTopic(dir);
@@ -22,13 +23,13 @@ if (lint.errors.length) {
   process.exit(1);
 }
 // 页面从本机服务的 /_vendor/ 取开源库；这里用 file:// 打开，换成 vendor/ 的文件地址
-const pageHtml = renderTopic(dir).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
-const chrome = process.env.CHROME || [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-].find((p) => fs.existsSync(p));
+const answerModels = [
+  { id: 'default', label: '本机默认', efforts: ['low', 'high'] },
+  { id: 'provider/some-custom-model[1m]', label: '模型名称非常长，用来检查小窗口里还能不能选模型和思考程度', efforts: ['medium', 'xhigh', 'max'] },
+  { id: 'provider/quick', label: '快速模型', efforts: [] },
+];
+const pageHtml = renderTopic(dir, answerModels).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
+const chrome = chromePath();
 if (!chrome) {
   console.error('找不到 Chrome。装好 Chrome，或者用环境变量 CHROME 指定路径。');
   process.exit(1);
@@ -70,17 +71,23 @@ const fixture = {
 };
 // 两条备注：一条从样例回答的开头长出来、里面追问过一次；另一条是备注的备注
 const notes = [
-  { id: 'zz-n1', at: '9999-01-02T00:00:00Z', q: '备注里的第一个问题，问得比较长一点看看卡片里怎么换行', thread: 'zz-t1', anchor: { qa: 'zz-check', start: 0, end: 5, text: '一句话回答' },
-    blocks: [{ t: 'text', md: '备注卡片里的回答，一两句。' }, { t: 'view', kind: 'compare', items: [{ name: '方案一' }, { name: '方案二' }], rows: [{ aspect: '改了什么', values: ['一个网址', '两个端口'] }] }] },
-  { id: 'zz-n2', at: '9999-01-03T00:00:00Z', q: '在备注里追问', thread: 'zz-t1', blocks: [{ t: 'text', md: '追问的回答。' }, { t: 'view', kind: 'flow', actors: [{ id: 'a', name: '浏览器' }, { id: 'b', name: '家里的路由器' }], steps: [{ title: '交给路由器', from: 'a', to: 'b' }, { title: '查路由表', at: 'b' }] },
-    { t: 'view', kind: 'steps', title: '卡片里边讲边画', alt: '两页，话在图里', steps: [{ say: '卡片第一页' }, { say: '卡片第二页' }], svg: '<svg viewBox="0 0 300 80"><g data-say="1"><text x="10" y="30">卡片第一页</text></g><g data-say="2"><text x="10" y="60">卡片第二页</text></g></svg>' }] },
+  {
+    id: 'zz-n1', at: '9999-01-02T00:00:00Z', q: '备注里的第一个问题，问得比较长一点看看卡片里怎么换行', thread: 'zz-t1', anchor: { qa: 'zz-check', start: 0, end: 5, text: '一句话回答' },
+    blocks: [{ t: 'text', md: '备注卡片里的回答，一两句。' }, { t: 'view', kind: 'compare', items: [{ name: '方案一' }, { name: '方案二' }], rows: [{ aspect: '改了什么', values: ['一个网址', '两个端口'] }] }]
+  },
+  {
+    id: 'zz-n2', at: '9999-01-03T00:00:00Z', q: '在备注里追问', thread: 'zz-t1', blocks: [{ t: 'text', md: '追问的回答。' }, { t: 'view', kind: 'flow', actors: [{ id: 'a', name: '浏览器' }, { id: 'b', name: '家里的路由器' }], steps: [{ title: '交给路由器', from: 'a', to: 'b' }, { title: '查路由表', at: 'b' }] },
+    { t: 'view', kind: 'steps', title: '卡片里边讲边画', alt: '两页，话在图里', steps: [{ say: '卡片第一页' }, { say: '卡片第二页' }], svg: '<svg viewBox="0 0 300 80"><g data-say="1"><text x="10" y="30">卡片第一页</text></g><g data-say="2"><text x="10" y="60">卡片第二页</text></g></svg>' }]
+  },
   { id: 'zz-n3', at: '9999-01-04T00:00:00Z', q: '备注的备注', thread: 'zz-t2', anchor: { qa: 'zz-n1', start: 0, end: 4, text: '备注卡片' }, blocks: [{ t: 'text', md: '更深一层。' }] },
 ];
 // 一页复述：复述的是样例回答，第一个回答画了两张图（第二张收进了思维模型），后面追问过一次
 const tinySvg = (label) => '<svg viewBox="0 0 720 160"><rect x="20" y="40" width="300" height="80" rx="10" style="fill:var(--accent-soft);stroke:var(--accent)"/><text x="170" y="86" text-anchor="middle" font-size="16">' + label + '</text></svg>';
 const retells = [
-  { id: 'zz-r1', at: '9999-01-05T00:00:00Z', q: '我来讲讲：一句话回答就是先说结论，再配一张图。', thread: 'zz-rt', retell: { qa: 'zz-check' },
-    blocks: [{ t: 'text', md: '讲对了一半。' }, { t: 'view', kind: 'draw', title: '你讲的模型', alt: '一个框', svg: tinySvg('你讲的') }, { t: 'view', kind: 'draw', title: '改过来的模型', alt: '一个框', svg: tinySvg('改过来的'), kept: '9999-01-05T00:00:01Z' }] },
+  {
+    id: 'zz-r1', at: '9999-01-05T00:00:00Z', q: '我来讲讲：一句话回答就是先说结论，再配一张图。', thread: 'zz-rt', retell: { qa: 'zz-check' },
+    blocks: [{ t: 'text', md: '讲对了一半。' }, { t: 'view', kind: 'draw', title: '你讲的模型', alt: '一个框', svg: tinySvg('你讲的') }, { t: 'view', kind: 'draw', title: '改过来的模型', alt: '一个框', svg: tinySvg('改过来的'), kept: '9999-01-05T00:00:01Z' }]
+  },
   { id: 'zz-r2', at: '9999-01-06T00:00:00Z', q: '为什么要先说结论？', thread: 'zz-rt', blocks: [{ t: 'text', md: '复述页里的追问。' }] },
 ];
 const qas = col('qa').concat([fixture], notes, retells);
@@ -201,6 +208,39 @@ const runner = `<script>
   };
   const steps = [
     () => checkStream(),
+    () => {
+      const picker = document.querySelector('#ask-form #answer-model');
+      const effort = document.querySelector('#ask-form #answer-effort');
+      const fail = (kind, detail = '') => out.push({ where: '输入框', kind, detail });
+      if (!picker?.offsetWidth || !effort?.offsetWidth) { fail('没有模型或思考程度菜单'); return; }
+      const models = ${JSON.stringify(answerModels.map((m) => m.id))};
+      const values = (el) => [...el.options].map((o) => o.value).join(',');
+      const effortLabels = () => [...effort.options].map((o) => o.textContent).join('|');
+      if (values(picker) !== models.join(',') || picker.value !== 'default') fail('模型选项或默认值不对', values(picker));
+      if (values(effort) !== ',low,high' || effort.value !== '') fail('本机默认的思考程度不对', values(effort));
+      if (effortLabels() !== '默认|low|high') fail('思考程度菜单的显示名称不对', effortLabels());
+      const key = 'vl:answer-model';
+      const effortKey = 'vl:answer-effort:' + models[1];
+      function select(el, value) { el.value = value; el.dispatchEvent(new Event('change')); }
+      select(picker, models[1]);
+      if (values(effort) !== ',medium,xhigh,max' || effort.value !== '') fail('切换模型后没有换成支持的思考程度', values(effort));
+      if (effortLabels() !== '默认|medium|extra high|max') fail('模型可选档位的显示名称不对', effortLabels());
+      const row = picker.closest('.ask-row');
+      if (row.scrollWidth > row.clientWidth + 1) fail('模型和思考程度菜单撑出了输入框');
+      select(effort, 'xhigh');
+      if (localStorage.getItem(key) !== models[1] || localStorage.getItem(effortKey) !== 'xhigh') fail('没记住选中的模型或思考程度');
+      select(picker, models[2]);
+      if (!effort.hidden || effort.value !== '') fail('不支持思考程度的模型还带着上一档');
+      localStorage.setItem(key, models[1]);
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+      if (picker.value !== models[1] || effort.value !== 'xhigh' || effort.hidden) fail('另一个页面的模型没同步，或没恢复这个模型的思考程度');
+      localStorage.setItem(effortKey, 'max');
+      window.dispatchEvent(new StorageEvent('storage', { key: effortKey }));
+      if (effort.value !== 'max') fail('另一个页面的思考程度没同步');
+      localStorage.removeItem(key);
+      localStorage.removeItem(effortKey);
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    },
     () => {
       // 一张图分几页亮出来：只有一张图；第一页只有底子，翻一页多一样，只在第 2 页的那圈到第 3 页藏起来；最后停在第 2 页，看重画后还在不在
       const st = layer();
@@ -695,7 +735,7 @@ let total = 0;
 for (const [label, size] of [['宽屏', '1500,900'], ['中等窗口', '1143,1000'], ['大屏', '2048,1100'], ['手机', '390,844']]) {
   let dom = '';
   try {
-    dom = execFileSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--window-size=${size}`, '--virtual-time-budget=20000', '--dump-dom', 'file://' + file],
+    dom = execFileSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--window-size=${size}`, '--virtual-time-budget=20000', '--dump-dom', pathToFileURL(file).href],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 });
   } catch (e) {
     console.error(`${label}：Chrome 没跑完（${e.message.split('\n')[0]}）`);

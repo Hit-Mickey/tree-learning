@@ -1,0 +1,39 @@
+<select id="answer-model" class="answer-option" aria-label="回答模型" title="回答模型">
+  __ANSWER_MODEL_OPTIONS__
+</select>
+<select id="answer-effort" class="answer-option" aria-label="思考程度" title="思考程度" hidden>
+  <option value="">默认</option>
+</select>
+<script>
+  (() => {
+    const model = document.getElementById('answer-model');
+    const effort = document.getElementById('answer-effort');
+    const modelKey = 'vl:answer-model';
+    const effortKey = () => 'vl:answer-effort:' + model.value;
+    const defaultEffort = effort.options[0];
+    const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+    const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 没有本地存储也能选 */ } };
+    function showEffort(value = read(effortKey())) {
+      const option = model.selectedOptions[0];
+      model.title = option.title || option.textContent;
+      const levels = option.dataset.efforts.split(' ').filter(Boolean);
+      effort.replaceChildren(defaultEffort, ...levels.map((level) => new Option(level === 'xhigh' ? 'extra high' : level, level)));
+      effort.value = levels.includes(value) ? value : '';
+      effort.hidden = !levels.length;
+    }
+    function sync(value = read(modelKey), level) {
+      model.value = [...model.options].some((o) => o.value === value) ? value : model.options[0].value;
+      showEffort(level);
+    }
+    // 首页刚提交的选择也显示在学习页，浏览器关了本地存储时照样带得过来。
+    const launch = new URLSearchParams(location.search);
+    if (launch.has('ask') && launch.has('model')) sync(launch.get('model'), launch.get('effort'));
+    else sync();
+    model.addEventListener('change', () => { save(modelKey, model.value); showEffort(); });
+    effort.addEventListener('change', () => { save(effortKey(), effort.value); });
+    window.addEventListener('storage', (e) => {
+      if (e.key === modelKey || e.key === null) sync();
+      else if (e.key === effortKey()) showEffort();
+    });
+  })();
+</script>

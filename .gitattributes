@@ -1,0 +1,2 @@
+# Windows 检出的 Bash 脚本也要能在 WSL 里直接运行。
+*.sh text eol=lf

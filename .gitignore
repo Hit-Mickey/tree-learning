@@ -1,5 +1,22 @@
-node_modules/
-.DS_Store
-*.tmp
-# 维护者自己的笔记、课程工具、旧的提交记录：只在本机，不上传
+# 本机笔记、课程工具、学习数据和个人配置
 local/
+/.vibe-learning/
+/.claude/settings.local.json
+/.claude/worktrees/
+.env
+.env.*
+!.env.example
+
+# Node 依赖、测试输出和临时文件
+node_modules/
+/coverage/
+/test-results/
+*.log
+*.tmp
+
+# macOS、Windows 元数据和生成的 Mac 应用
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.app/

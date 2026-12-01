@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 在 Mac 上做一个「Vibe Learning.app」：双击它，和在终端里运行 node serve.mjs 一样，
+// 在 Mac 上做一个「Tree Learning.app」：双击它，和在终端里运行 node serve.mjs 一样，
 // 服务没开就在后台开起来，再在浏览器里打开首页。它自己没有窗口。
 // 用法：node mac/make-app.mjs [放在哪个文件夹]（默认 /Applications，写不进去就放 ~/Applications）
 // 应用里记着 node 和这个项目的位置，还有现在终端里的 PATH（从程序坞、启动台打开的应用拿不到终端的 PATH，
@@ -11,11 +11,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { appName as NAME, isOwnMacApp, macAppPath, macBundleId as ID } from '../platform.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);
-const NAME = 'Vibe Learning';
-const ID = 'local.visual-learning';
 const ENV = ['VIBE_LEARNING_HOME', 'VIBE_LEARNING_PORT', 'VISUAL_LEARNING_HOME', 'VISUAL_LEARNING_PORT'];
 
 if (process.platform !== 'darwin') {
@@ -24,17 +23,12 @@ if (process.platform !== 'darwin') {
 }
 
 const dest = process.argv[2] ? path.resolve(process.argv[2]) : writable('/Applications') ? '/Applications' : path.join(os.homedir(), 'Applications');
-const app = path.join(dest, NAME + '.app');
+const app = macAppPath(dest);
 
-// 同名的别的应用不动
-if (fs.existsSync(app)) {
-  let id = '';
-  try { id = execFileSync('/usr/bin/defaults', ['read', path.join(app, 'Contents', 'Info.plist'), 'CFBundleIdentifier'], { encoding: 'utf8' }).trim(); } catch { /* 读不出来就当不是 */ }
-  if (id !== ID) {
-    console.error(`${app} 已经有一个别的应用了，没有动它。`);
-    process.exit(1);
-  }
-  fs.rmSync(app, { recursive: true });
+// 只更新自己生成的应用，保留原来那个目录，让快捷方式继续指向它。
+if (fs.existsSync(app) && !isOwnMacApp(app)) {
+  console.error(`${app} 已经有一个别的应用了，没有动它。`);
+  process.exit(1);
 }
 
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
