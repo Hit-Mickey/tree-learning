@@ -1,6 +1,6 @@
 # 本机笔记、课程工具、学习数据和个人配置
 local/
-/.vibe-learning/
+/.tree-learning/
 /.claude/settings.local.json
 /.claude/worktrees/
 .env

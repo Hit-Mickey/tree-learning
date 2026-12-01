@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_MODELS } from './claude-models.mjs';
+import { DEFAULT_MODELS } from './answer-models.mjs';
 import { appName } from './platform.mjs';
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -16,23 +16,26 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 export const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 export const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// 首页、学习页用同一份 Claude Code 菜单，标题按普通文字嵌进去。
-export function withAnswerModelPicker(page, models = DEFAULT_MODELS) {
-  const options = models.map(({ id, label, efforts, current }) =>
+// 两套菜单一起放进页面，切换后端时不用刷新或等网络。
+export function withAnswerModelPicker(page, catalogs = {}, backend = 'claude') {
+  const options = (models = DEFAULT_MODELS) => models.map(({ id, label, efforts, current }) =>
     `<option value="${escapeHtml(id)}" data-efforts="${escapeHtml(efforts.join(' '))}" title="${escapeHtml(current || label)}">${escapeHtml(label)}</option>`).join('');
-  return page.replace('<!--ANSWER_MODEL_PICKER-->', () => fs.readFileSync(path.join(HERE, 'model-picker.html'), 'utf8').replace('__ANSWER_MODEL_OPTIONS__', () => options));
+  const fields = { ANSWER_BACKEND: escapeHtml(backend), CLAUDE_OPTIONS: options(catalogs.claude), CODEX_OPTIONS: options(catalogs.codex) };
+  return page.replace('<!--ANSWER_MODEL_PICKER-->', () => fs.readFileSync(path.join(HERE, 'model-picker.html'), 'utf8')
+    .replace(/__(ANSWER_BACKEND|CLAUDE_OPTIONS|CODEX_OPTIONS)__/g, (_, key) => fields[key]));
 }
 
 // 学习页：模板 + 这个项目的 topic.json + 回答格式
-export function renderTopic(dir, models) {
+export function renderTopic(dir, catalogs, backend) {
   const topic = readJson(path.join(dir, 'topic.json'));
   if (!topic) return null;
   const spec = fs.readFileSync(path.join(HERE, 'answer-spec.md'), 'utf8');
   const template = fs.readFileSync(path.join(HERE, 'template.html'), 'utf8');
-  return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + withAnswerModelPicker(template, models)
+  const page = template
     .replace('__TITLE__', () => escapeHtml(topic.title || appName))
     .replace('__TOPIC_JSON__', () => embed(topic))
-    .replace('__SPEC_JSON__', () => embed(spec)) + '\n</html>\n';
+    .replace('__SPEC_JSON__', () => embed(spec));
+  return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + withAnswerModelPicker(page, catalogs, backend) + '\n</html>\n';
 }
 
 // 页面代码最后改动的时间：模板或回答格式改了，开着的页面就刷新
@@ -42,17 +45,23 @@ export function codeRev() {
 }
 
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候
-const topicDirs = (root) => { try { return fs.readdirSync(root).filter((d) => SLUG.test(d) && fs.existsSync(path.join(root, d, 'topic.json'))); } catch { return []; } };
-function readQAs(root, slug) {
+function topicDirs(root) {
   try {
-    return fs.readdirSync(path.join(root, slug, 'data', 'qa')).filter((n) => n.endsWith('.json'))
-      .map((n) => readJson(path.join(root, slug, 'data', 'qa', n))).filter((q) => q && str(q.q));
+    return fs.readdirSync(root).filter((slug) => SLUG.test(slug) && fs.existsSync(path.join(root, slug, 'topic.json')));
+  } catch { return []; }
+}
+function readQAs(dir) {
+  const qa = path.join(dir, 'data', 'qa');
+  try {
+    return fs.readdirSync(qa).filter((n) => n.endsWith('.json'))
+      .map((n) => readJson(path.join(qa, n))).filter((q) => q && str(q.q));
   } catch { return []; /* 还没有问答 */ }
 }
 export function listTopics(root) {
   return topicDirs(root).map((slug) => {
-    const topic = readJson(path.join(root, slug, 'topic.json')) ?? {};
-    const qas = readQAs(root, slug);
+    const dir = path.join(root, slug);
+    const topic = readJson(path.join(dir, 'topic.json')) ?? {};
+    const qas = readQAs(dir);
     qas.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
     // 复述页里说的话不算问题；什么时候用过，复述也算。课程项目里预先放好的笔记（带 lesson）不算问题
     const retold = new Set(qas.filter((q) => q.retell && q.thread).map((q) => q.thread));
@@ -76,8 +85,9 @@ export function listTopics(root) {
 export function listModels(root) {
   const out = [];
   for (const slug of topicDirs(root)) {
-    const topic = readJson(path.join(root, slug, 'topic.json')) ?? {};
-    for (const qa of readQAs(root, slug)) {
+    const dir = path.join(root, slug);
+    const topic = readJson(path.join(dir, 'topic.json')) ?? {};
+    for (const qa of readQAs(dir)) {
       arr(qa.blocks).forEach((b, i) => {
         if (b?.t !== 'view' || b.kind !== 'draw' || !str(b.kept) || !str(b.svg)) return;
         out.push({ slug, project: str(topic.title) ? topic.title : slug, qa: qa.id, thread: qa.thread || '', i, title: str(b.title) ? b.title : '', alt: str(b.alt) ? b.alt : '', svg: b.svg, at: b.kept });

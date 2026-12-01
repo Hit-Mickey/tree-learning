@@ -1,18 +1,28 @@
-<select id="answer-model" class="answer-option" aria-label="回答模型" title="回答模型">
-  __ANSWER_MODEL_OPTIONS__
-</select>
-<select id="answer-effort" class="answer-option" aria-label="思考程度" title="思考程度" hidden>
-  <option value="">默认</option>
-</select>
+<div class="answer-options">
+  <select id="answer-backend" class="answer-option" aria-label="回答后端" title="回答后端" data-default="__ANSWER_BACKEND__">
+    <option value="claude">Claude Code</option>
+    <option value="codex">Codex</option>
+  </select>
+  <select id="answer-model" class="answer-option" aria-label="回答模型" title="回答模型"></select>
+  <select id="answer-effort" class="answer-option" aria-label="思考程度" title="思考程度" hidden>
+    <option value="">默认</option>
+  </select>
+</div>
+<template id="answer-models-claude">__CLAUDE_OPTIONS__</template>
+<template id="answer-models-codex">__CODEX_OPTIONS__</template>
 <script>
   (() => {
+    const backend = document.getElementById('answer-backend');
     const model = document.getElementById('answer-model');
     const effort = document.getElementById('answer-effort');
-    const modelKey = 'vl:answer-model';
-    const effortKey = () => 'vl:answer-effort:' + model.value;
+    const backendKey = 'tl:answer-backend';
+    const keyPrefix = () => backend.value === 'codex' ? 'tl:codex:' : 'tl:';
+    const modelKey = () => keyPrefix() + 'answer-model';
+    const effortKey = () => keyPrefix() + 'answer-effort:' + model.value;
     const defaultEffort = effort.options[0];
-    const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
-    const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 没有本地存储也能选 */ } };
+    const read = (k, where = 'localStorage') => { try { return window[where].getItem(k); } catch { return null; } };
+    const save = (k, v, where = 'localStorage') => { try { window[where].setItem(k, v); } catch { /* 没有本地存储也能选 */ } };
+    const valid = (v) => v === 'claude' || v === 'codex';
     function showEffort(value = read(effortKey())) {
       const option = model.selectedOptions[0];
       model.title = option.title || option.textContent;
@@ -21,18 +31,37 @@
       effort.value = levels.includes(value) ? value : '';
       effort.hidden = !levels.length;
     }
-    function sync(value = read(modelKey), level) {
+    function syncModel(value = read(modelKey()), level) {
       model.value = [...model.options].some((o) => o.value === value) ? value : model.options[0].value;
       showEffort(level);
     }
-    // 首页刚提交的选择也显示在学习页，浏览器关了本地存储时照样带得过来。
+    function loadModels(value, level) {
+      model.replaceChildren(document.getElementById('answer-models-' + backend.value).content.cloneNode(true));
+      syncModel(value, level);
+    }
+    // 从技能打开时用该入口，从首页提交时保留发送那一刻的选择。
     const launch = new URLSearchParams(location.search);
-    if (launch.has('ask') && launch.has('model')) sync(launch.get('model'), launch.get('effort'));
-    else sync();
-    model.addEventListener('change', () => { save(modelKey, model.value); showEffort(); });
+    const named = launch.get('backend');
+    const saved = read(backendKey, 'sessionStorage') || read(backendKey);
+    backend.value = valid(named) ? named : !launch.has('ask') && valid(saved) ? saved : backend.dataset.default;
+    if (valid(named)) save(backendKey, named, 'sessionStorage');
+    if (launch.has('ask') && launch.has('model')) loadModels(launch.get('model'), launch.get('effort'));
+    else loadModels();
+    // 入口选择只应用一次；刷新继续用该标签页的选择。
+    if (named && !launch.has('ask')) {
+      launch.delete('backend');
+      const query = launch.toString();
+      try { history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash); } catch {}
+    }
+    backend.addEventListener('change', () => {
+      save(backendKey, backend.value);
+      save(backendKey, backend.value, 'sessionStorage');
+      loadModels();
+    });
+    model.addEventListener('change', () => { save(modelKey(), model.value); showEffort(); });
     effort.addEventListener('change', () => { save(effortKey(), effort.value); });
     window.addEventListener('storage', (e) => {
-      if (e.key === modelKey || e.key === null) sync();
+      if (e.key === modelKey() || e.key === null) syncModel();
       else if (e.key === effortKey()) showEffort();
     });
   })();

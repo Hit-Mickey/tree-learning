@@ -15,7 +15,8 @@ import { appName as NAME, isOwnMacApp, macAppPath, macBundleId as ID } from '../
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);
-const ENV = ['VIBE_LEARNING_HOME', 'VIBE_LEARNING_PORT', 'VISUAL_LEARNING_HOME', 'VISUAL_LEARNING_PORT'];
+const ENV = ['TREE_LEARNING_HOME', 'TREE_LEARNING_PORT'];
+const entry = process.argv[3] === 'codex-serve.mjs' ? 'codex-serve.mjs' : 'serve.mjs';
 
 if (process.platform !== 'darwin') {
   console.error('只能在 Mac 上用。');
@@ -41,8 +42,8 @@ while IFS= read -r line; do
   case "$line" in
     http_proxy=*|https_proxy=*|all_proxy=*|no_proxy=*|HTTP_PROXY=*|HTTPS_PROXY=*|ALL_PROXY=*|NO_PROXY=*) export "$line" ;;
   esac
-done < <(/usr/bin/perl -e 'alarm 5; exec @ARGV' "\${SHELL:-/bin/zsh}" -lic 'echo __VIBE_ENV__; env' 2>/dev/null </dev/null | /usr/bin/sed -n '/^__VIBE_ENV__$/,$p')
-out=$(${q(process.execPath)} ${q(path.join(REPO, 'serve.mjs'))} 2>&1) && exit 0
+done < <(/usr/bin/perl -e 'alarm 5; exec @ARGV' "\${SHELL:-/bin/zsh}" -lic 'echo __TREE_LEARNING_ENV__; env' 2>/dev/null </dev/null | /usr/bin/sed -n '/^__TREE_LEARNING_ENV__$/,$p')
+out=$(${q(process.execPath)} ${q(path.join(REPO, entry))} 2>&1) && exit 0
 /usr/bin/osascript - "$out" <<'EOF'
 on run argv
   display alert "${NAME} 没能打开" message (item 1 of argv) as critical

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 检查一个学习项目：先查 topic.json 和问答的格式，再用无头 Chrome 打开学习页，宽屏、中等窗口、大屏、手机各一次。
-// 用法：node check.mjs <项目目录>      比如 node check.mjs ~/.vibe-learning/<项目>
+// 用法：node check.mjs <项目目录>      比如 node check.mjs ~/.tree-learning/<项目>
 // 页面里放进现有的问答，再加一条把 11 种图都用上的样例问答（回答和问题里各带一处标记、两条备注），再试一遍：点备注、选中后标记和加备注、
 // 展开成整页、左边的目录、打开地图跳回来；点标记再取消、在问题里标记、从地图里的标记节点跳到那处标记；
 // 复述：白框右上角的图标、复述页（看不到原回答、图能收进思维模型、能回到原回答）、复述合集、新开一页复述再返回。
@@ -28,7 +28,11 @@ const answerModels = [
   { id: 'provider/some-custom-model[1m]', label: '模型名称非常长，用来检查小窗口里还能不能选模型和思考程度', efforts: ['medium', 'xhigh', 'max'] },
   { id: 'provider/quick', label: '快速模型', efforts: [] },
 ];
-const pageHtml = renderTopic(dir, answerModels).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
+const codexModels = [
+  { id: 'default', label: '本机默认', efforts: ['minimal'] },
+  { id: answerModels[1].id, label: 'Codex 测试模型', efforts: ['none', 'minimal'] },
+];
+const pageHtml = renderTopic(dir, { claude: answerModels, codex: codexModels }).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
 const chrome = chromePath();
 if (!chrome) {
   console.error('找不到 Chrome。装好 Chrome，或者用环境变量 CHROME 指定路径。');
@@ -95,11 +99,11 @@ const DATA = { qa: qas };
 const KINDS = ['draw', 'steps', 'tree', 'web', 'flow', 'compare', 'cause', 'analogy', 'layers', 'instance', 'timeline', 'scale', 'formula'];
 
 const probe = `<script>
-window.__VL_DATA = ${JSON.stringify(DATA).replace(/</g, '\\u003c')};
-window.__VL_ERRORS = [];
-window.__VL_COURSE = ${JSON.stringify(!!readJson(path.join(dir, 'topic.json'))?.course)};
-window.__VL_PARTS = ${JSON.stringify([...new Set(qas.filter((q) => q.lesson && typeof q.lesson === 'object').sort((x, y) => String(x.at).localeCompare(String(y.at))).map((q) => q.lesson.part))])};
-window.addEventListener('error', (e) => window.__VL_ERRORS.push(String(e.message || e)));
+window.__TL_DATA = ${JSON.stringify(DATA).replace(/</g, '\\u003c')};
+window.__TL_ERRORS = [];
+window.__TL_COURSE = ${JSON.stringify(!!readJson(path.join(dir, 'topic.json'))?.course)};
+window.__TL_PARTS = ${JSON.stringify([...new Set(qas.filter((q) => q.lesson && typeof q.lesson === 'object').sort((x, y) => String(x.at).localeCompare(String(y.at))).map((q) => q.lesson.part))])};
+window.addEventListener('error', (e) => window.__TL_ERRORS.push(String(e.message || e)));
 </script>`;
 const runner = `<script>
 (() => {
@@ -209,9 +213,11 @@ const runner = `<script>
   const steps = [
     () => checkStream(),
     () => {
+      const backend = document.querySelector('#ask-form #answer-backend');
       const picker = document.querySelector('#ask-form #answer-model');
       const effort = document.querySelector('#ask-form #answer-effort');
       const fail = (kind, detail = '') => out.push({ where: '输入框', kind, detail });
+      if (!backend?.offsetWidth) { fail('没有后端菜单'); return; }
       if (!picker?.offsetWidth || !effort?.offsetWidth) { fail('没有模型或思考程度菜单'); return; }
       const models = ${JSON.stringify(answerModels.map((m) => m.id))};
       const values = (el) => [...el.options].map((o) => o.value).join(',');
@@ -219,15 +225,46 @@ const runner = `<script>
       if (values(picker) !== models.join(',') || picker.value !== 'default') fail('模型选项或默认值不对', values(picker));
       if (values(effort) !== ',low,high' || effort.value !== '') fail('本机默认的思考程度不对', values(effort));
       if (effortLabels() !== '默认|low|high') fail('思考程度菜单的显示名称不对', effortLabels());
-      const key = 'vl:answer-model';
-      const effortKey = 'vl:answer-effort:' + models[1];
+      const shortModelWidth = picker.offsetWidth;
+      const shortEffortWidth = effort.offsetWidth;
+      const claudeWidth = backend.offsetWidth;
+      const key = 'tl:answer-model';
+      const effortKey = 'tl:answer-effort:' + models[1];
       function select(el, value) { el.value = value; el.dispatchEvent(new Event('change')); }
       select(picker, models[1]);
       if (values(effort) !== ',medium,xhigh,max' || effort.value !== '') fail('切换模型后没有换成支持的思考程度', values(effort));
       if (effortLabels() !== '默认|medium|extra high|max') fail('模型可选档位的显示名称不对', effortLabels());
       const row = picker.closest('.ask-row');
-      if (row.scrollWidth > row.clientWidth + 1) fail('模型和思考程度菜单撑出了输入框');
+      const input = row.querySelector('#ask-input');
+      const send = row.querySelector('#btn-send');
+      const stop = row.querySelector('#btn-stop');
+      function checkComposer(button) {
+        const css = getComputedStyle(row);
+        const inner = row.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+        if (input.offsetWidth + 2 < inner) fail('正文没有占满输入框整行');
+        const bottom = input.getBoundingClientRect().bottom;
+        const controls = [backend, picker, effort, button].filter((el) => !el.hidden).map((el) => el.getBoundingClientRect());
+        if (controls.some((rect) => rect.top < bottom - 1)) fail('输入框控件没有和正文分行');
+        const right = button.closest('.ask-toolbar')?.getBoundingClientRect().right;
+        if (Math.abs(right - controls.at(-1).right) > 2 || controls.some((rect, i) => i > 0 && rect.left - controls[i - 1].right > 12)) {
+          fail('菜单没有一起靠在发送按钮左边');
+        }
+        if (row.scrollWidth > row.clientWidth + 1) fail('模型和思考程度菜单撑出了输入框');
+      }
       select(effort, 'xhigh');
+      checkComposer(send);
+      if (innerWidth >= 900 && (picker.offsetWidth <= shortModelWidth || effort.offsetWidth <= shortEffortWidth)) fail('选择框宽度没随选中的文字变化');
+      const before = input.offsetHeight;
+      input.value = '第一行\\n第二行\\n第三行\\n第四行';
+      input.dispatchEvent(new Event('input'));
+      if (input.offsetHeight <= before) fail('写多行时正文没有展开');
+      send.hidden = true;
+      stop.hidden = false;
+      checkComposer(stop);
+      stop.hidden = true;
+      send.hidden = false;
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
       if (localStorage.getItem(key) !== models[1] || localStorage.getItem(effortKey) !== 'xhigh') fail('没记住选中的模型或思考程度');
       select(picker, models[2]);
       if (!effort.hidden || effort.value !== '') fail('不支持思考程度的模型还带着上一档');
@@ -237,6 +274,23 @@ const runner = `<script>
       localStorage.setItem(effortKey, 'max');
       window.dispatchEvent(new StorageEvent('storage', { key: effortKey }));
       if (effort.value !== 'max') fail('另一个页面的思考程度没同步');
+      if (values(backend) !== 'claude,codex' || backend.value !== 'claude') fail('后端选项不对');
+      select(backend, 'codex');
+      if (values(picker) !== 'default,' + models[1] || values(effort) !== ',minimal') fail('切换后端时没有换成对应模型菜单', values(picker));
+      if (innerWidth >= 900 && backend.offsetWidth >= claudeWidth) fail('切换到较短的后端名称后，选择框没有收窄');
+      checkComposer(send);
+      select(picker, models[1]);
+      if (effort.value !== '' || values(effort) !== ',none,minimal') fail('两个后端串用了思考程度');
+      select(effort, 'minimal');
+      select(backend, 'claude');
+      if (picker.value !== models[1] || effort.value !== 'max') fail('切回 Claude Code 后没有恢复原选择');
+      select(backend, 'codex');
+      if (picker.value !== models[1] || effort.value !== 'minimal' || !sample()) fail('切换后端时丢了选择或原有回答');
+      select(backend, 'claude');
+      localStorage.removeItem('tl:codex:answer-model');
+      localStorage.removeItem('tl:codex:answer-effort:' + models[1]);
+      localStorage.removeItem('tl:answer-backend');
+      sessionStorage.removeItem('tl:answer-backend');
       localStorage.removeItem(key);
       localStorage.removeItem(effortKey);
       window.dispatchEvent(new StorageEvent('storage', { key }));
@@ -267,7 +321,7 @@ const runner = `<script>
         if (k) st.querySelector('[data-stmove="1"]').click();
         if (said() !== want[k]) out.push({ where: '边讲边画', kind: '第 ' + (k + 1) + ' 页的话不对', detail: '应该' + want[k] + '，实际' + said() });
       }
-      // 停在第 2 页，侧栏卡片里的那张也翻到第 2 页：看重画（标记、点「问 Claude」）后还在不在
+      // 停在第 2 页，侧栏卡片里的那张也翻到第 2 页：看重画（标记、点「问 AI」）后还在不在
       st.querySelector('[data-stgo="1"]').click();
       const cst = cardSays();
       if (!cst) out.push({ where: '边讲边画', kind: '侧栏卡片里的一步步的图没画出来', detail: '' });
@@ -281,9 +335,9 @@ const runner = `<script>
       st.querySelector('[data-stmove="1"]').click();
       const on = [...st.querySelectorAll('.st-frame')].findIndex((f) => f.classList.contains('on'));
       if (on !== 1) out.push({ where: '一步步的图', kind: '点「下一步」没翻到第二张', detail: String(on) });
-      if (!course()) { if (window.__VL_COURSE) out.push({ where: '课程', kind: '这是课程项目，开头那一页却没画成这一集的笔记', detail: '' }); return; }
+      if (!course()) { if (window.__TL_COURSE) out.push({ where: '课程', kind: '这是课程项目，开头那一页却没画成这一集的笔记', detail: '' }); return; }
       // 笔记里有几段（预习、复习，以前做的还有学），页面上就分几段；顶栏只列这几段
-      const want = [...new Set((window.__VL_PARTS || []))];
+      const want = [...new Set((window.__TL_PARTS || []))];
       const got = [...document.querySelectorAll('#main .part')].map((h) => h.id.slice(5));
       if (got.join() !== want.join()) out.push({ where: '课程', kind: '分段和笔记对不上', detail: '笔记里 ' + want.join('、') + '，页面上 ' + got.join('、') });
       if (document.getElementById('parts-nav').hidden) out.push({ where: '课程', kind: '顶栏没有分段', detail: '' });
@@ -346,7 +400,7 @@ const runner = `<script>
       const n = sample().querySelectorAll('mark.hl').length;
       bar.querySelector('[data-sb="mark"]').click();
       if (sample().querySelectorAll('mark.hl').length <= n) out.push({ where: '选中', kind: '点「标记」没标上', detail: '' });
-      // 在图里选中一段，问 Claude：侧栏出一张新卡片，带输入框
+      // 在图里选中一段，问 AI：侧栏出一张新卡片，带输入框
       const el = sample().querySelector('.v-cause .ca-n');
       select(el.firstChild, 0, el.firstChild, el.firstChild.data.length);
     },
@@ -358,9 +412,9 @@ const runner = `<script>
       const bar = document.getElementById('selbar');
       if (bar.hidden) { out.push({ where: '选中', kind: '在图里选中文字后没出工具条', detail: '' }); return; }
       bar.querySelector('[data-sb="note"]').click();
-      saysKept('点「问 Claude」以后');
+      saysKept('点「问 AI」以后');
       const card = document.querySelector('#rail .card.on');
-      if (!card || !card.querySelector('.card-input') || document.activeElement !== card.querySelector('.card-input')) out.push({ where: '选中', kind: '点「问 Claude」后侧栏没出新备注、或输入框没聚焦', detail: '' });
+      if (!card || !card.querySelector('.card-input') || document.activeElement !== card.querySelector('.card-input')) out.push({ where: '选中', kind: '点「问 AI」后侧栏没出新备注、或输入框没聚焦', detail: '' });
       if (cardsOverlap()) out.push({ where: '选中', kind: '新备注和别的卡片叠在一起', detail: '' });
       // 单击侧栏的卡片：展开成整页
       const c1 = document.querySelector('#rail .card[data-t="zz-t1"]');
@@ -489,7 +543,7 @@ const runner = `<script>
     () => {
       const bar = document.getElementById('selbar');
       if (bar.hidden) { out.push({ where: '标记', kind: '在问题里选中文字后没出工具条', detail: '' }); return; }
-      if (bar.querySelector('[data-sb="note"]')) out.push({ where: '标记', kind: '问题里的工具条不该有「问 Claude」', detail: '' });
+      if (bar.querySelector('[data-sb="note"]')) out.push({ where: '标记', kind: '问题里的工具条不该有「问 AI」', detail: '' });
       const n = question().querySelectorAll('mark.hl').length;
       bar.querySelector('[data-sb="mark"]').click();
       if (question().querySelectorAll('mark.hl').length <= n) out.push({ where: '标记', kind: '在问题里点「标记」没标上', detail: '' });
@@ -713,7 +767,7 @@ const runner = `<script>
   let i = 0;
   function next() {
     if (i === steps.length) {
-      for (const e of window.__VL_ERRORS) out.push({ where: '-', kind: '脚本报错', detail: e });
+      for (const e of window.__TL_ERRORS) out.push({ where: '-', kind: '脚本报错', detail: e });
       const pre = document.createElement('pre');
       pre.id = 'vl-check';
       pre.textContent = JSON.stringify(out);

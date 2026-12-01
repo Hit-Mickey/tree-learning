@@ -6,7 +6,7 @@
 //   node serve.mjs run        在前台运行（看日志、调试用）
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
 // files/ 是页面上的 AI 存下的资料。
-// 页面里提问，走这台电脑上 Claude Code 的登录（claude -p），花的是它的额度。
+// 页面里每次提问可选本机 Claude Code 或 Codex，学习记录共用。
 // 它能上网查；只读得到这个项目的文件夹和 topic.json 里 sources 写的路径（数据目录的 settings.json 里
 // readAnywhere 为 true 时，整台电脑都读得到）；只能往这个项目的 files/ 里写，不能运行命令。
 import http from 'node:http';
@@ -18,26 +18,39 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, withAnswerModelPicker, codeRev, listTopics, listModels } from './render.mjs';
-import { appName, platformId, dataRoot as ROOT, openBrowser, claudeCommand } from './platform.mjs';
-import { FOLLOW_CLAUDE, CLAUDE_PRINT, claudeEnv, modelCatalog, answerChoice } from './claude-models.mjs';
+import { appName, skillName as APP, healthPath, servicePort as PORT, platformId, dataRoot as ROOT, openBrowser, claudeCommand, defaultBackend } from './platform.mjs';
+import { CLAUDE_PRINT, claudeEnv, queryClaudeModels } from './claude-models.mjs';
+import { DEFAULT_MODEL, modelCatalog, answerChoice } from './answer-models.mjs';
+import { queryCodexModels, startCodexAgent } from './codex-agent.mjs';
 
-// 端口：环境变量 VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_PORT 是旧名字，也认）
-const PORT = Number(process.env.VIBE_LEARNING_PORT || process.env.VISUAL_LEARNING_PORT) || 4178;
 const HOST = '127.0.0.1';
 const BASE = `http://${HOST}:${PORT}`;
 const ALLOWED_HOSTS = [`${HOST}:${PORT}`, `localhost:${PORT}`];
 const LOG_FILE = path.join(ROOT, 'server.log');
 const SELF = fileURLToPath(import.meta.url);
-const APP = 'vibe-learning'; // 服务识别名沿用旧值，让已有的启动器认得新版。
-// 旧版本的服务也认，好把它换掉
-const OLD_APPS = ['visual-learning'];
-// Windows 和 WSL 的本机端口可能互通，进程号却不通用。只重启当前环境、当前数据目录的服务。
-const INSTANCE = createHash('sha256').update(JSON.stringify([platformId, ROOT])).digest('hex');
-// 安装、解压时文件时间不一定更新，用内容判断是否需要重启。
-const revision = createHash('sha256').update(HERE);
-for (const f of ['serve.mjs', 'render.mjs', 'platform.mjs', 'claude-models.mjs']) revision.update('\0').update(fs.readFileSync(path.join(HERE, f)));
+// Windows 和 WSL 的进程号不通用。只接管本环境、同一数据目录的服务。
+const INSTANCE = createHash('sha256').update(JSON.stringify([APP, platformId, ROOT])).digest('hex');
+// 两个安装目录的同一版程序共用后台，不因换了打开入口而重启。
+const revision = createHash('sha256');
+for (const f of ['serve.mjs', 'render.mjs', 'platform.mjs', 'answer-models.mjs', 'claude-models.mjs',
+  'codex-agent.mjs', 'codex-files.mjs', 'home.html', 'template.html', 'model-picker.html', 'answer-spec.md', 'topic-spec.md']) {
+  revision.update('\0').update(fs.readFileSync(path.join(HERE, f)));
+}
 const CODE = revision.digest('hex');
-const answerModels = modelCatalog(ROOT);
+const catalogs = {
+  claude: modelCatalog(() => queryClaudeModels(ROOT)),
+  codex: modelCatalog(() => queryCodexModels(ROOT)),
+};
+async function answerModels() {
+  const [claude, codex] = await Promise.all([catalogs.claude(), catalogs.codex()]);
+  return { claude, codex };
+}
+
+function topicDir(slug) {
+  if (typeof slug !== 'string' || !SLUG.test(slug)) return null;
+  const dir = path.join(ROOT, slug);
+  return fs.existsSync(path.join(dir, 'topic.json')) ? dir : null;
+}
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -55,27 +68,26 @@ else await open(cmd, process.argv[3] === '--ask' ? process.argv[4] : undefined);
 // ---------- 命令 ----------
 async function status() {
   try {
-    const r = await fetch(BASE + '/__vl', { signal: AbortSignal.timeout(800) });
+    const r = await fetch(BASE + healthPath, { signal: AbortSignal.timeout(800) });
+    if (!r.ok) return 'other';
     const j = await r.json();
-    if (!j || (j.app !== APP && !OLD_APPS.includes(j.app)) || !Number.isSafeInteger(j.pid) || j.pid < 1) return 'other';
-    // 旧版只正式支持 Mac，保留那里的自动重启；不能把旧版的进程号带到 Windows 或 WSL 上用。
-    return (j.instance === undefined ? platformId === 'darwin' : j.instance === INSTANCE) ? j : 'other';
+    return j?.app === APP && j.instance === INSTANCE && Number.isSafeInteger(j.pid) && j.pid > 0 ? j : 'other';
   } catch (e) {
     return e?.name === 'SyntaxError' ? 'other' : null;
   }
 }
 
 async function open(slug, question) {
-  if (slug && (!SLUG.test(slug) || !fs.existsSync(path.join(ROOT, slug, 'topic.json')))) {
+  if (slug && !topicDir(slug)) {
     console.error(`没有这个学习项目：${path.join(ROOT, slug)}`);
     process.exit(1);
   }
   let st = await status();
   if (st === 'other') {
-    console.error(`端口 ${PORT} 被别的程序占用了。可以用环境变量 VIBE_LEARNING_PORT 换一个端口。`);
+    console.error(`端口 ${PORT} 被别的程序占用了。若旧版仍在运行，先从旧安装停止服务；也可以设置 TREE_LEARNING_PORT。`);
     process.exit(1);
   }
-  if (st && (st.app !== APP || st.code !== CODE)) {
+  if (st && st.code !== CODE) {
     await stop(true);
     st = null;
   }
@@ -99,9 +111,10 @@ async function open(slug, question) {
     }
   }
   const url = new URL(BASE + '/' + (slug ? slug + '/' : ''));
+  url.searchParams.set('backend', defaultBackend);
   if (slug && question) url.searchParams.set('ask', question);
   console.log(`${appName}：${url.href}`);
-  if (!process.env.VIBE_LEARNING_NO_OPEN && !await openBrowser(url.href)) {
+  if (!process.env.TREE_LEARNING_NO_OPEN && !await openBrowser(url.href)) {
     console.log('没能自动打开浏览器，请手动打开上面的地址。');
   }
 }
@@ -142,7 +155,7 @@ async function handle(req, res) {
     if (req.method !== 'DELETE' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
   }
   const url = new URL(req.url, BASE);
-  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE, instance: INSTANCE });
+  if (url.pathname === healthPath) return json(res, 200, { app: APP, pid: process.pid, code: CODE, instance: INSTANCE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
   const parts = url.pathname.split('/').filter(Boolean);
@@ -164,14 +177,14 @@ async function handle(req, res) {
   }
 
   const slug = parts[0];
-  const dir = path.join(ROOT, slug);
-  if (!SLUG.test(slug) || !fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
+  const dir = topicDir(slug);
+  if (!dir) return json(res, 404, { error: 'not_found' });
   if (parts.length === 1) {
     if (!url.pathname.endsWith('/')) {
       res.writeHead(302, { Location: '/' + slug + '/' + url.search });
       return res.end();
     }
-    const page = renderTopic(dir, await answerModels());
+    const page = renderTopic(dir, await answerModels(), defaultBackend);
     return page ? html(res, page) : json(res, 404, { error: 'not_found' });
   }
   // 课程项目：截图在项目的 media/ 里；视频是 topic.json 里 course.video 写的那一个文件
@@ -243,7 +256,7 @@ const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), pa
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course, models) {
   const page = fs.readFileSync(path.join(HERE, 'home.html'), 'utf8');
-  return withAnswerModelPicker(page, models).replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));
+  return withAnswerModelPicker(page.replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) })), models, defaultBackend);
 }
 
 // ---------- 开新项目 ----------
@@ -254,7 +267,7 @@ async function newTopic(req, res) {
   if (body === undefined) return;
   const q = String(body?.q ?? '').trim();
   if (!q || q.length > 4000) return json(res, 400, { error: 'q' });
-  const choice = await answerChoice(body, answerModels);
+  const choice = await answerChoice(body, catalogs, defaultBackend);
   if (choice.error) return json(res, 400, { error: choice.error });
   let slug;
   do slug = Date.now().toString(36) + Math.random().toString(36).slice(2, 5); while (fs.existsSync(path.join(ROOT, slug)));
@@ -283,9 +296,8 @@ async function newTopic(req, res) {
 // 删错了，把它挪回数据目录、去掉前面的日期时间就回来了。还在给它开题、回答的 AI 先停掉。
 // 课程的一集不在这里删：它是照一门课的笔记做出来的，首页上也是一门课一张卡片
 function deleteTopic(res, slug) {
-  slug = String(slug ?? '');
-  const dir = path.join(ROOT, slug);
-  if (!SLUG.test(slug) || !fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
+  const dir = topicDir(slug);
+  if (!dir) return json(res, 404, { error: 'not_found' });
   if (readJson(path.join(dir, 'topic.json'))?.course) return json(res, 409, { error: 'course' });
   for (const run of RUNS.get(dir) ?? []) run.kill();
   const d = new Date();
@@ -464,7 +476,7 @@ async function ask(req, res, dir) {
   if (body === undefined) return;
   const turns = Array.isArray(body?.turns) ? body.turns.filter((t) => t && typeof t.content === 'string') : [];
   if (!turns.length) return json(res, 400, { error: 'turns' });
-  const choice = await answerChoice(body, answerModels);
+  const choice = await answerChoice(body, catalogs, defaultBackend);
   if (choice.error) return json(res, 400, { error: choice.error });
   if (res.destroyed) return;
   if (!fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
@@ -521,13 +533,15 @@ function sourceDirs(cwd) {
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
 const RUNS = new Map();
 function runAgent(opts) {
-  const run = startAgent(opts);
+  const run = opts.backend === 'codex'
+    ? startCodexAgent({ ...opts, system: SYSTEM, errorCode, sourceDirs: sourceDirs(opts.cwd), readAnywhere: settings().readAnywhere === true })
+    : startClaudeAgent(opts);
   const set = RUNS.get(opts.cwd) ?? new Set();
   RUNS.set(opts.cwd, set.add(run));
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
-function startAgent({ prompt, cwd, model, effort, tools, onDelta = () => {}, onStatus = () => {} }) {
+function startClaudeAgent({ prompt, cwd, model, effort, tools, onDelta = () => {}, onStatus = () => {} }) {
   const command = claudeCommand();
   if (!command) return { done: Promise.resolve({ error: 'no_cli', text: '' }), kill() {} };
   const [exe, ...prefix] = command;
@@ -537,7 +551,7 @@ function startAgent({ prompt, cwd, model, effort, tools, onDelta = () => {}, onS
   const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
   // 本机默认不传覆盖值。显式选了力度时，只在这个子进程改它优先读取的环境变量。
   if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort;
-  const selection = [...(model === FOLLOW_CLAUDE ? [] : ['--model', model]), ...(effort ? ['--effort', effort] : [])];
+  const selection = [...(model === DEFAULT_MODEL ? [] : ['--model', model]), ...(effort ? ['--effort', effort] : [])];
   const child = spawn(exe, [
     ...prefix, ...CLAUDE_PRINT, '--tools', t ? t[0] : '', ...access,
     ...selection, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
@@ -602,8 +616,8 @@ function flatten(turns) {
 
 function errorCode(msg) {
   const s = String(msg ?? '');
-  if (/not logged in|log ?in|\/login|auth|credential|api key|401/i.test(s)) return 'session_expired';
-  // 连不上 Anthropic：多半是网络或代理
+  if (/not logged in|log ?in|sign.?in|\/login|auth|credential|api key|bearer|401/i.test(s)) return 'session_expired';
+  // 网络或代理错误
   if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|network|socket hang up|timed? ?out/i.test(s)) return 'network';
   if (/rate.?limit|usage limit|limit reached|overloaded|429|529/i.test(s)) return 'rate_limited';
   if (/prompt is too long|too long|context length/i.test(s)) return 'prompt_too_large';
