@@ -1,5 +1,7 @@
 # Tree Learning
 
+> 该项目来源于[Vibe-Learing](https://github.com/Tasihi89/vibe-learning)，根据跟人使用情况进行了修改，增加了对windows，wsl和linux的支持。
+
 想学什么，写一句话。AI 回答你的时候，会一边讲一边把背后的道理画成一张图：有哪几样东西、它们怎么连、背后是哪条规律。看懂了图，你就能自己往下推。
 
 它在你自己的电脑上运行，支持 macOS、WSL 和原生 Windows，用你自己的 Claude Code。
@@ -30,10 +32,10 @@
 bash install.sh
 ```
 
-脚本会安装手上的版本，不会从 GitHub 下载另一份。下面的地址仍使用原仓库名，在线安装拿到的是该仓库已发布的版本：
+脚本会安装手上的版本，不会从 GitHub 下载另一份。手上没有源码时，可以用下面的命令从 [Tree Learning 的 GitHub 仓库](https://github.com/Hit-Mickey/tree-learning) 在线安装或更新：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Hit-Mickey/tree-learning/main/install.sh | bash
 ```
 
 首次安装会把程序放到 `~/.claude/skills/tree-learning/`。从旧版升级时，直接更新原来的 `vibe-learning` 安装目录，以便旧入口继续用。没有 Node.js 18 或更新版本时，会下载一份只给它用，放在 `~/.vibe-learning/_node/`，不用管理员权限。Mac 上会建「Tree Learning」快捷方式，也保留原来的快捷方式；WSL 上会用 Windows 的默认浏览器打开首页。
@@ -41,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install
 ### 原生 Windows（不用 WSL）
 
 1. 安装 Windows 版 [Node.js](https://nodejs.org/)（推荐 22 或更新的长期支持版）和 Windows 版 Claude Code。在 PowerShell 里确认 `node -v`、`claude --version` 都能运行。
-2. [下载源码压缩包](https://github.com/Tasihi89/vibe-learning/archive/refs/heads/main.zip)并解压，或使用已克隆的仓库。在含有 `setup.mjs` 的目录打开 PowerShell，运行：
+2. [下载源码压缩包](https://github.com/Hit-Mickey/tree-learning/archive/refs/heads/main.zip)并解压，或使用已克隆的仓库。在含有 `setup.mjs` 的目录打开 PowerShell，运行：
 
    ```powershell
    node .\setup.mjs --install
@@ -51,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install
 
 ### 不安装，直接运行
 
-如果当前环境已经有 Node.js 18 或更新版本和 Claude Code，在仓库根目录运行 `node serve.mjs`。服务会在后台启动；浏览器没自动打开，就手动访问 <http://127.0.0.1:4178/>。用 `node serve.mjs stop` 关闭，或用 `node serve.mjs run` 在前台运行、看日志。
+如果当前环境已经有 Node.js 18 或更新版本和 Claude Code，在仓库根目录运行 `node serve.mjs`。服务会在后台启动；浏览器没自动打开，就手动访问 [http://127.0.0.1:4178/](http://127.0.0.1:4178/)。用 `node serve.mjs stop` 关闭，或用 `node serve.mjs run` 在前台运行、看日志。
 
 ## 怎么用
 
@@ -70,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install
 
 ## 更新和卸载
 
-- **更新**：在 Claude Code 里说「更新 Tree Learning」。也可以在 Mac 或 WSL 上重跑安装命令；原生 Windows 重新下载源码，在新解压的目录运行 `node .\setup.mjs --install`。学习记录不动。
+- **更新**：在 Claude Code 里说「更新 Tree Learning」。Mac 或 WSL 也可以重跑上面的在线安装命令获取 GitHub 上的版本，或在源码目录运行 `bash install.sh` 安装手上的改动。原生 Windows 重新下载源码，在新解压的目录运行 `node .\setup.mjs --install`。学习记录不动。
 - **卸载**：在 Claude Code 里说「卸载 Tree Learning」。也可以先关闭服务，再删除安装目录；Mac 可同时移除应用和桌面快捷方式。学习记录留在原处。
 
 ## 想用 Codex 或别的 AI

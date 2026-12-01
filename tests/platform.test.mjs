@@ -250,3 +250,61 @@ test('本机安装、启动、开题、流式回答与停止', { timeout: 45000 
     assert.equal(fs.readlinkSync(path.join(desktop, 'Tree Learning')), oldApp);
   }
 });
+
+test('在线安装和旧目录更新都从当前仓库下载', { skip: process.platform === 'win32', timeout: 30000 }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-online-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, 'bin');
+  const userHome = path.join(root, 'home');
+  const data = path.join(root, 'data');
+  const archive = path.join(root, 'snapshot.tar.gz');
+  const snapshot = path.join(root, 'tree-learning-main');
+  const dest = path.join(userHome, '.claude', 'skills', 'tree-learning');
+  const script = path.join(repo, 'install.sh');
+  fs.mkdirSync(data);
+  fs.mkdirSync(snapshot);
+  fakeClaude(bin);
+  fs.copyFileSync(script, path.join(snapshot, 'install.sh'));
+  fs.writeFileSync(path.join(snapshot, 'setup.mjs'), 'console.log("已安装在线测试版");\n');
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nprintf "不应该使用安装目录的 Git 配置\\n" >&2\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh
+for arg; do url="$arg"; done
+if [ "$url" != 'https://codeload.github.com/Hit-Mickey/tree-learning/tar.gz/refs/heads/main' ]; then
+  printf '下载地址不对：%s\\n' "$url" >&2
+  exit 1
+fi
+exec "$TEST_NODE" -e 'require("node:fs").createReadStream(process.env.TEST_ARCHIVE).pipe(process.stdout)'
+`, { mode: 0o755 });
+  const env = {
+    ...process.env,
+    PATH: [bin, path.dirname(process.execPath), process.env.PATH].join(path.delimiter),
+    HOME: userHome, TMPDIR: root, TEST_NODE: process.execPath, TEST_ARCHIVE: archive,
+    VIBE_LEARNING_DIR: '', VIBE_LEARNING_SOURCE: '', VIBE_LEARNING_NODE_DOWNLOAD: '',
+    VIBE_LEARNING_HOME: data, VIBE_LEARNING_NO_OPEN: '1',
+  };
+  const makeArchive = async (version) => {
+    fs.writeFileSync(path.join(snapshot, 'serve.mjs'), `// ${version}\n`);
+    await run('tar', ['-czf', archive, '-C', root, 'tree-learning-main']);
+  };
+
+  await makeArchive('下载版一');
+  // bash 从标准输入读脚本，与在线安装命令相同。
+  const fresh = await run('/bin/bash', ['-c', '/bin/bash < "$1"', 'online-install', script], { cwd: root, env, timeout: 12000 });
+  assert.match(fresh.stdout, /已安装在线测试版/);
+  assert.equal(fs.readFileSync(path.join(dest, 'serve.mjs'), 'utf8'), '// 下载版一\n');
+
+  const old = path.join(path.dirname(dest), 'vibe-learning');
+  fs.renameSync(dest, old);
+  fs.mkdirSync(path.join(old, '.git'));
+  const config = path.join(old, '.git', 'config');
+  const previousOrigin = '[remote "origin"]\n\turl = https://github.com/previous-owner/previous-repo.git\n';
+  fs.writeFileSync(config, previousOrigin);
+  fs.writeFileSync(path.join(data, 'keep.txt'), '学习记录不动');
+  await makeArchive('下载版二');
+  const update = await run('/bin/bash', [path.join(old, 'install.sh')], { cwd: root, env, timeout: 12000 });
+  assert.match(update.stdout, /已安装在线测试版/);
+  assert.ok(!fs.existsSync(dest));
+  assert.equal(fs.readFileSync(path.join(old, 'serve.mjs'), 'utf8'), '// 下载版二\n');
+  assert.equal(fs.readFileSync(config, 'utf8'), previousOrigin);
+  assert.equal(fs.readFileSync(path.join(data, 'keep.txt'), 'utf8'), '学习记录不动');
+});

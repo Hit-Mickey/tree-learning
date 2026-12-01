@@ -2,7 +2,7 @@
 # Tree Learning：在 macOS 或 WSL 里安装，或者更新到最新。原生 Windows 用 node setup.mjs --install。
 #
 #   bash install.sh  # 从源码目录安装当前版本
-#   curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Hit-Mickey/tree-learning/main/install.sh | bash
 #
 # 做的事：
 #   1. 确认当前系统装了 Claude Code
@@ -18,7 +18,7 @@ set -euo pipefail
 # 整个脚本包在 main 里：用 curl … | bash 运行时，bash 先读完整个脚本再执行
 main() {
 
-  REPO="Tasihi89/vibe-learning"
+  REPO="Hit-Mickey/tree-learning"
   BRANCH="main"
   local skills="$HOME/.claude/skills" dest
   dest="$skills/tree-learning"
@@ -60,9 +60,6 @@ main() {
   if [ -e "$DIR" ] && [ ! -f "$DIR/serve.mjs" ]; then
     fail "$DIR 已经有别的东西了（不是 Tree Learning）。挪走它再运行一次。"
   fi
-  can_git() {
-    command -v git >/dev/null 2>&1 && { [ "$PLATFORM" = linux ] || /usr/bin/xcode-select -p >/dev/null 2>&1; }
-  }
   copy_source() {
     [ -f "$1/serve.mjs" ] || fail "找不到 Tree Learning 源码：$1"
     if [ "$1" -ef "$DIR" ]; then return; fi
@@ -76,22 +73,16 @@ main() {
   if [ -n "$source" ]; then
     copy_source "$source"
     echo "  已从本地安装：$source"
-  elif [ -d "$DIR/.git" ] && can_git; then
-    git -C "$DIR" pull --ff-only --quiet || fail "$DIR 里的文件改过，没法自动更新。用 git 自己合并一下，或者删掉这个文件夹再装。"
-    echo "  更新好了"
-  elif [ ! -e "$DIR" ] && can_git; then
-    git clone --quiet --depth 1 -b "$BRANCH" "https://github.com/$REPO.git" "$DIR" || fail "下载失败，看看网络（上 GitHub 要开代理的话，先打开代理）。"
-    echo "  下载好了"
   else
-    # 没有 git（新 Mac 上常见）：下载压缩包
+    # 在线安装和更新都取同一个压缩包，不跟随旧安装目录里的 Git 远端。
     TMP="$(mktemp -d)"
     trap 'rm -rf "$TMP"' EXIT
     curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz -C "$TMP" \
       || fail "下载失败，看看网络（上 GitHub 要开代理的话，先打开代理）。"
     SRC="$TMP/${REPO##*/}-$BRANCH"
-    [ -f "$SRC/serve.mjs" ] || fail "下载下来的东西不对。"
+    [ -f "$SRC/serve.mjs" ] && [ -f "$SRC/setup.mjs" ] || fail "下载下来的东西不对。"
     copy_source "$SRC"
-    echo "  下载好了"
+    echo "  已从 GitHub 安装：$REPO ($BRANCH)"
   fi
 
   # ---------- 3. Node ----------
