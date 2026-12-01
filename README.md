@@ -1,6 +1,6 @@
 # Tree Learning
 
-> 该项目来源于[Vibe-Learing](https://github.com/Tasihi89/vibe-learning)，根据跟人使用情况进行了修改，增加了对windows，wsl和linux的支持。
+> 该项目来源于[Vibe-Learing](https://github.com/Tasihi89/vibe-learning)，根据跟人使用情况进行了修改，详情查看查看[更新日志](diary.md)。
 
 想学什么，写一句话。AI 回答你的时候，会一边讲一边把背后的道理画成一张图：有哪几样东西、它们怎么连、背后是哪条规律。看懂了图，你就能自己往下推。
 
