@@ -22,7 +22,7 @@
 
 ## 安装
 
-先在要运行 Tree Learning 的系统里装好并登录你想用的客户端：[Claude Code](https://claude.com/claude-code)、[Codex CLI](https://developers.openai.com/codex/cli)，或两者。用 WSL 时，Node 和客户端都在 **WSL 终端**里运行。安装和更新都会请你选 **Claude Code / Codex / 两者都装**，只更新所选的技能。
+先在要运行 Tree Learning 的系统里装好你想用的客户端：[Claude Code](https://claude.com/claude-code)、[Codex CLI](https://developers.openai.com/codex/cli)，或两者，并确认在终端能正常提问。用 WSL 时，Node 和客户端都在 **WSL 终端**里运行。安装和更新都会请你选 **Claude Code / Codex / 两者都装**，只更新所选的技能。
 
 ### macOS 或 WSL
 

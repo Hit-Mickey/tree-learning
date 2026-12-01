@@ -83,7 +83,8 @@ function fakeCodex(bin) {
 const assert = require('node:assert/strict');
 const { createInterface } = require('node:readline');
 const args = process.argv.slice(2);
-if (args[0] === '--version' || args[0] === 'login') process.exit(0);
+if (args[0] === '--version') process.exit(0);
+if (args[0] === 'login') process.exit(1); // 自定义服务商能用，OpenAI 账户未登录。
 assert.equal(args[0], 'app-server');
 for (const flag of ['shell_tool', 'hooks', 'plugins', 'mcp_servers={}']) assert.ok(args.includes(flag));
 const emit = (o) => console.log(JSON.stringify(o));
@@ -187,7 +188,9 @@ test('两种技能同用一个服务和记录，可以切换后端续问', { tim
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   });
   await assert.rejects(node(setup, ['--install']), /请用 --agent 显式选择/);
-  assert.match((await node(setup, ['--install', '--agent', 'codex'])).stdout, /Codex Skill 装好了/);
+  const codexInstall = await node(setup, ['--install', '--agent', 'codex']);
+  assert.match(codexInstall.stdout, /Codex Skill 装好了/);
+  assert.doesNotMatch(codexInstall.stdout, /Codex 还没登录|codex login/);
   assert.match(fs.readFileSync(path.join(dest, 'SKILL.md'), 'utf8'), /codex-serve\.mjs/);
   assert.ok(!fs.existsSync(env.TREE_LEARNING_DIR));
   fakeClaude(bin);

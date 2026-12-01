@@ -120,9 +120,8 @@ function checkClient(target) {
   if (!exe || spawnSync(exe, [...prefix, '--version'], probe).status !== 0) {
     throw new Error(`运行不了 ${target.name}。请在当前系统里装好它，再运行一次。`);
   }
-  if (target.id === 'codex') {
-    if (spawnSync(exe, [...prefix, 'login', 'status'], probe).status !== 0) notes.push('Codex 还没登录：在终端运行 codex login。');
-  } else {
+  // Codex 可以使用自定义服务商，不能用 OpenAI 登录状态判断能否提问。
+  if (target.id === 'claude') {
     try {
       const st = JSON.parse(spawnSync(exe, [...prefix, 'auth', 'status'], probe).stdout);
       if (st?.loggedIn === false) notes.push('Claude Code 还没登录：在终端运行 claude，照提示登录一次。');
